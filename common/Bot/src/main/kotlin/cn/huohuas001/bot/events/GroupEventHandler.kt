@@ -24,19 +24,27 @@ class GroupEventHandler(
     /** QQ 群成员加入时触发。 */
     @EventReceiver
     fun onGroupMemberAdd(event: GroupMemberAddEvent) {
+        if (!isAllowedGroup(event.groupOpenId ?: event.groupId)) return
         dispatch("群成员加入") { plugin.onBotGroupMemberAdd(event) }
     }
 
     /** QQ 群成员退出或被移出时触发。 */
     @EventReceiver
     fun onGroupMemberRemove(event: GroupMemberRemoveEvent) {
+        if (!isAllowedGroup(event.groupOpenId ?: event.groupId)) return
         dispatch("群成员退出") { plugin.onBotGroupMemberRemove(event) }
     }
 
     /** QQ 用户申请加群时触发。 */
     @EventReceiver
     fun onGroupJoinRequest(event: GroupJoinRequestEvent) {
+        if (!isAllowedGroup(event.groupOpenId ?: event.groupId)) return
         dispatch("入群申请") { plugin.onBotGroupJoinRequest(event) }
+    }
+
+    private fun isAllowedGroup(groupId: String?): Boolean {
+        val allowed = plugin.getGroupOpenIdList()
+        return !groupId.isNullOrBlank() && (allowed.isEmpty() || groupId in allowed)
     }
 
     private inline fun dispatch(name: String, action: () -> Boolean) {

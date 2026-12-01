@@ -1,4 +1,11 @@
-# HuHoBot Penguin v1.5.0
+## HuHoBot Penguin v1.5.1
+
+- fix(security): 严格在触发平台事件及处理命令前校验群权限，移除“查信息”消息绕过；QQ 客户端关闭后不继续调用 SDK。
+- fix(audit): 敏感词二审只发送本地遮蔽后的文本，AI 输出再次本地过滤，并使用 JSON 序列化避免特殊字符破坏请求。
+- fix(platform): Spigot 网页保存配置后刷新运行态；Nukkit、Allay、BungeeCord、Velocity 不转发已取消的聊天事件。
+- fix(proxy): Redis 回调订阅断开后指数退避重连；规范发布元数据并在 CI 构建中执行单测。
+
+## HuHoBot Penguin v1.5.0
 
 - feat(group): 接入 QQ 群管理接口：群基本信息、机器人群内状态、入群申请列表与审批、群禁言查询/设置、群成员列表与详情、批量移除成员、群黑名单、入群自动审批策略列表
 - feat(group): 新增群成员加入/退出与入群申请平台事件（`OnBotGroupMemberAdd` / `OnBotGroupMemberRemove` / `OnBotJoinRequest`），入群申请事件支持直接 `approve()` / `decline()`

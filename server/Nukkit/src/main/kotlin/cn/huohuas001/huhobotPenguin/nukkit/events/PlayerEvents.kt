@@ -3,13 +3,14 @@ package cn.huohuas001.huhobotPenguin.nukkit.events
 import cn.huohuas001.bot.QClient
 import cn.huohuas001.huhobotPenguin.nukkit.HuHoBotNukkit
 import cn.nukkit.event.EventHandler
+import cn.nukkit.event.EventPriority
 import cn.nukkit.event.Listener
 import cn.nukkit.event.player.PlayerChatEvent
 import cn.nukkit.event.player.PlayerJoinEvent
 import cn.nukkit.event.player.PlayerQuitEvent
 
 class PlayerEvents(private val plugin: HuHoBotNukkit) : Listener {
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onChat(event: PlayerChatEvent) {
         QClient.broadcastGameMessage(event.player.name, event.message)
     }

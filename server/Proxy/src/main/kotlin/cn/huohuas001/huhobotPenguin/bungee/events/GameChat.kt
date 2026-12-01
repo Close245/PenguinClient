@@ -9,9 +9,9 @@ import net.md_5.bungee.api.plugin.Listener
 import net.md_5.bungee.event.EventHandler
 
 class GameChat : Listener {
-    @EventHandler
+    @EventHandler(priority = 64)
     fun onPlayerChat(event: ChatEvent) {
-        if (event.isCommand || event.isProxyCommand) return
+        if (event.isCancelled || event.isCommand || event.isProxyCommand) return
         val sender = event.sender
         if (sender is ProxiedPlayer) QClient.broadcastGameMessage(sender.name, event.message)
     }

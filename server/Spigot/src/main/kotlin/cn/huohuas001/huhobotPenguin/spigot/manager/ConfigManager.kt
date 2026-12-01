@@ -28,7 +28,9 @@ class ConfigManager(
     fun saveValues(changes: Map<String, Any?>): Boolean {
         val persisted = YamlConfig(configFile, plugin.server.port, plugin.logger::warning)
         persisted.reload()
-        return persisted.saveValues(ManagementConfig.merge(snapshot(), changes))
+        val saved = persisted.saveValues(ManagementConfig.merge(snapshot(), changes))
+        if (saved) reload()
+        return saved
     }
 
     private fun sectionValues(section: ConfigurationSection): Map<String, Any?> =

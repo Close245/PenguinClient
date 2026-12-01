@@ -39,6 +39,8 @@ import java.util.concurrent.CompletableFuture
 class HuHoBotAllay : Plugin(), HuHoBot {
     private lateinit var config: YamlConfig
     private val configFile = File("plugins/HuHoBot/config.yml")
+    // 标记插件自身的调度回调，避免回调内再次提交任务并阻塞等待自身。
+    private val eventDispatchThread = ThreadLocal.withInitial { false }
 
     override fun onLoad() {
         config = YamlConfig(configFile, 19132, ::log_warning)
@@ -58,6 +60,7 @@ class HuHoBotAllay : Plugin(), HuHoBot {
 
     @EventHandler
     private fun onPlayerChat(event: PlayerChatEvent) {
+        if (event.isCancelled) return
         QClient.broadcastGameMessage(event.player.displayName, event.message)
     }
 
@@ -173,16 +176,21 @@ class HuHoBotAllay : Plugin(), HuHoBot {
 
     private fun <T : org.allaymc.api.eventbus.event.Event> callSyncEvent(event: T): T {
         return try {
-            val future = CompletableFuture<T>()
-            submit {
-                try {
-                    Server.getInstance().eventBus.callEvent(event)
-                    future.complete(event)
-                } catch (error: Throwable) {
-                    future.completeExceptionally(error)
+            if (eventDispatchThread.get()) {
+                Server.getInstance().eventBus.callEvent(event)
+            } else {
+                val future = CompletableFuture<Unit>()
+                submit {
+                    try {
+                        Server.getInstance().eventBus.callEvent(event)
+                        future.complete(Unit)
+                    } catch (error: Throwable) {
+                        future.completeExceptionally(error)
+                    }
                 }
+                future.get()
             }
-            future.get()
+            event
         } catch (error: Exception) {
             log_error("同步触发 Allay 事件失败: ${error.message}")
             event
@@ -247,18 +255,28 @@ class HuHoBotAllay : Plugin(), HuHoBot {
         Server.getInstance().messageChannel.broadcastMessage(msg)
     }
 
+    private fun onScheduler(task: Runnable) = HuHoBotTask(Runnable {
+        val wasDispatching = eventDispatchThread.get()
+        eventDispatchThread.set(true)
+        try {
+            task.run()
+        } finally {
+            eventDispatchThread.set(wasDispatching)
+        }
+    })
+
     override fun submit(task: Runnable): Cancelable {
-        Server.getInstance().scheduler.scheduleDelayed(this, HuHoBotTask(task), 0)
+        Server.getInstance().scheduler.scheduleDelayed(this, onScheduler(task), 0)
         return NoopCancelable()
     }
 
     override fun submitLater(delay: Long, task: Runnable): Cancelable {
-        Server.getInstance().scheduler.scheduleDelayed(this, HuHoBotTask(task), delay.toInt())
+        Server.getInstance().scheduler.scheduleDelayed(this, onScheduler(task), delay.toInt())
         return NoopCancelable()
     }
 
     override fun submitTimer(delay: Long, period: Long, task: Runnable): Cancelable {
-        Server.getInstance().scheduler.scheduleRepeating(this, HuHoBotTask(task), period.toInt())
+        Server.getInstance().scheduler.scheduleRepeating(this, onScheduler(task), period.toInt())
         return NoopCancelable()
     }
 

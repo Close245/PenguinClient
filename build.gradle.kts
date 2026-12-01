@@ -5,7 +5,8 @@ plugins {
 
 allprojects {
     group = "cn.huohuas001"
-    version = "1.5.1"
+    // Keep the existing fork release version in one place for every module.
+    version = providers.gradleProperty("version").get()
 
     repositories {
         // Resolve canonical artifacts from Maven Central first. Module-specific

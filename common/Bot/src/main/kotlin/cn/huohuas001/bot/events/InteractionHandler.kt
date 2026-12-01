@@ -18,6 +18,13 @@ class InteractionHandler(
     @EventReceiver
     fun onInteractionCreate(event: InterActionEvent) {
         try {
+            val interaction = event.interAction
+            val isGroup = interaction?.scene == "group" || interaction?.chatType == 1
+            if (isGroup) {
+                val groupId = interaction?.groupOpenid
+                val allowed = plugin.getGroupOpenIdList()
+                if (groupId.isNullOrBlank() || allowed.isNotEmpty() && groupId !in allowed) return
+            }
             plugin.onBotInteractionCreate(event)
         } catch (error: Exception) {
             plugin.log_error("互动事件处理异常: ${error.message}")

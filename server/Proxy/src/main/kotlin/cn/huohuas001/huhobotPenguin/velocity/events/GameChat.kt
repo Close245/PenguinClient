@@ -2,14 +2,16 @@ package cn.huohuas001.huhobotPenguin.velocity.events
 
 import cn.huohuas001.bot.QClient
 import cn.huohuas001.huhobotPenguin.velocity.HuHoBotVelocity
+import com.velocitypowered.api.event.PostOrder
 import com.velocitypowered.api.event.Subscribe
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.event.connection.PostLoginEvent
 import com.velocitypowered.api.event.player.PlayerChatEvent
 
 class GameChat(private val plugin: HuHoBotVelocity) {
-    @Subscribe
+    @Subscribe(order = PostOrder.LAST)
     fun onPlayerChat(event: PlayerChatEvent) {
+        if (!event.result.isAllowed) return
         QClient.broadcastGameMessage(event.player.username, event.message)
     }
 

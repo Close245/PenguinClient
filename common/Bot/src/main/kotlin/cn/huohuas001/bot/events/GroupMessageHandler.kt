@@ -49,19 +49,20 @@ class GroupMessageHandler(
     @EventReceiver
     fun onGroupMessage(event: GroupMessageEvent) {
         val groupId = event.groupOpenId ?: event.groupId
-        if (plugin.isAutoAddGroupsEnabled() || isAllowedGroup(groupId)) plugin.observeGroup(groupId, null)
+        if (groupId.isBlank()) return
+        // 群权限检查必须先于任何平台事件、命令或全量转发；不能以消息内容为由绕过。
+        // 保留显式开启的自动加群行为，但关闭时不得观察或分发未授权群消息。
+        if (!isAllowedGroup(groupId) && !plugin.isAutoAddGroupsEnabled()) return
+        plugin.observeGroup(groupId, null)
+        if (!isAllowedGroup(groupId)) return
         val content = event.rawMessage.content ?: return
         val sender = event.sender
         val senderName = sender?.username.orEmpty()
         val senderOpenId = sender?.openid ?: sender?.id
         if (senderOpenId != null && senderName.isNotBlank()) NicknameManager.put(senderOpenId, senderName)
         val messageSequence = event.msgSeq
-        // 在群限制和内置指令处理之前通知平台适配器，保证“收到消息”事件不会漏掉命令消息。
+        // 对已授权群的所有消息（包括命令）通知平台适配器。
         val receivedMessageCancelled = plugin.onBotReceivedGroupMessage(event, messageSequence)
-
-        if (!content.contains("查信息")) {
-            if (!isAllowedGroup(groupId)) return
-        }
         when (dispatchCommand(event)) {
             BaseCommand.DispatchResult.CUSTOM_COMMAND -> {
                 val customCommandCancelled = plugin.onBotCommand(event, messageSequence)

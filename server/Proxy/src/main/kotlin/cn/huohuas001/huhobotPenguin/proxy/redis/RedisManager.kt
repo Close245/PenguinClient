@@ -7,7 +7,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import redis.clients.jedis.Jedis
 import redis.clients.jedis.JedisPool
 import redis.clients.jedis.JedisPoolConfig
@@ -27,14 +30,19 @@ class RedisManager(private val plugin: HuHoBotProxy) {
 
     private val subscriberScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var subscriberJob: Job? = null
+    @Volatile
+    private var stopped = false
 
     @Volatile
     private var pubSub: JedisPubSub? = null
+    @Volatile
+    private var subscriberConnection: Jedis? = null
 
     var commandCallback: CommandCallback? = null
         private set
 
     fun connect(host: String, port: Int, password: String?) {
+        if (stopped) return
         try {
             val poolConfig = JedisPoolConfig().apply {
                 maxTotal = 10
@@ -66,31 +74,61 @@ class RedisManager(private val plugin: HuHoBotProxy) {
 
     private fun startCallbackListener(host: String, port: Int, password: String?) {
         subscriberJob = subscriberScope.launch {
-            try {
-                Jedis(host, port).use { jedis ->
-                    if (!password.isNullOrEmpty()) jedis.auth(password)
-                    pubSub = object : JedisPubSub() {
-                        override fun onMessage(channel: String, message: String) {
-                            commandCallback?.handleCallback(message)
+            var retryDelay = 1_000L
+            while (isActive && !stopped) {
+                try {
+                    // subscribe 是阻塞调用；协程取消时中断并关闭当前 Jedis 连接。
+                    runInterruptible {
+                        Jedis(host, port).use { jedis ->
+                            subscriberConnection = jedis
+                            try {
+                                if (!password.isNullOrEmpty()) jedis.auth(password)
+                                val subscription = object : JedisPubSub() {
+                                    override fun onMessage(channel: String, message: String) {
+                                        commandCallback?.handleCallback(message)
+                                    }
+                                }
+                                pubSub = subscription
+                                try {
+                                    jedis.subscribe(subscription, callbackChannel)
+                                } finally {
+                                    if (pubSub === subscription) pubSub = null
+                                }
+                            } finally {
+                                if (subscriberConnection === jedis) subscriberConnection = null
+                            }
                         }
                     }
-                    jedis.subscribe(pubSub, callbackChannel)
+                    // Redis 主动关闭订阅时也重建连接。
+                } catch (_: CancellationException) {
+                    break
+                } catch (error: Exception) {
+                    if (!isActive || stopped) break
+                    plugin.log_warning("Redis 回调监听器断开，${retryDelay}ms 后重试: ${error.message}")
                 }
-            } catch (_: CancellationException) {
-                // 插件关闭或重连时的正常取消。
-            } catch (error: Exception) {
-                plugin.log_error("Redis 回调监听器异常: ${error.message}")
+                if (!isActive || stopped) break
+                delay(retryDelay)
+                retryDelay = (retryDelay * 2).coerceAtMost(30_000L)
             }
+            pubSub = null
+            subscriberConnection = null
         }
     }
 
     fun disconnect() {
+        stopped = true
         try {
             pubSub?.unsubscribe()
         } catch (_: Exception) {
             // 连接已经关闭时无需再次处理。
         }
         pubSub = null
+        try {
+            subscriberConnection?.close()
+        } catch (_: Exception) {
+            // 取消正在阻塞的订阅连接。
+        }
+        subscriberConnection = null
         subscriberJob?.cancel()
         subscriberJob = null
         subscriberScope.cancel()

@@ -11,6 +11,10 @@ on:
       - 'deps/qqpd-bot-java/**'
       - 'server/**'
       - 'build.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'README.md'
+      - 'CHANGELOG.md'
     tags:
       - 'v*' # 匹配 v 开头的标签
   pull_request:
@@ -22,6 +26,10 @@ on:
       - 'deps/qqpd-bot-java/**'
       - 'server/**'
       - 'build.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'README.md'
+      - 'CHANGELOG.md'
 
 env:
   GRADLE_VERSION: 8.14.5
@@ -32,7 +40,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0 # 获取完整提交历史
           submodules: recursive # 拉取 qqpd-bot-java 及其嵌套子模块
@@ -66,16 +74,34 @@ jobs:
       - name: Grant execute permission
         run: chmod +x gradlew
 
-      - name: Build with Gradle
+      - name: Build and test with Gradle
         env:
           WS_SERVER_URL: ${{ secrets.WS_SERVER_URL }}
+        run: ./gradlew build -Dorg.gradle.daemon=false
+
+      - name: Verify release version and changelog
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG_NAME: ${{ github.ref_name }}
         run: |
-          ./gradlew build \
-            -x test \
-            -Dorg.gradle.daemon=false
+          set -euo pipefail
+          VERSION="${TAG_NAME#v}"
+          PROJECT_VERSION=$(./gradlew -q properties -Dorg.gradle.daemon=false | sed -n 's/^version: //p')
+          test "$VERSION" = "$PROJECT_VERSION" || {
+            echo "Tag $TAG_NAME does not match Gradle version $PROJECT_VERSION" >&2
+            exit 1
+          }
+          test "$VERSION" = "$(sed -n 's/^version=//p' gradle.properties)" || {
+            echo "Tag $TAG_NAME does not match gradle.properties" >&2
+            exit 1
+          }
+          grep -Fxq "## HuHoBot Penguin $TAG_NAME" CHANGELOG.md || {
+            echo "CHANGELOG.md has no heading for $TAG_NAME" >&2
+            exit 1
+          }
 
       - name: Upload Artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: release-artifacts
           path: |
@@ -101,30 +127,27 @@ jobs:
 
       - name: Extract release info
         id: changelog
+        env:
+          TAG_NAME: ${{ github.ref_name }}
         run: |
-          TAG_NAME=${GITHUB_REF#refs/tags/}
-          
-          # 修复：使用正确的标签格式匹配
-          VERSION=${TAG_NAME#v}  # 去除v前缀（如果CHANGELOG使用纯版本号）
-          
-          CHANGELOG_CONTENT=$(awk -v version="[v$VERSION]" '
-            BEGIN {RS="## "; FS="\n"}
-            $1 ~ version {
-              sub(/\[.*\] - .*\n/, "")
-              gsub(/`/, "\\`")
-              gsub(/"/, "\\\"")
-              print
-              exit
-            }
+          set -euo pipefail
+          # Match literal headings, not regexes: release versions contain dots.
+          CHANGELOG_CONTENT=$(awk -v heading="## HuHoBot Penguin $TAG_NAME" '
+            $0 == heading { found = 1; next }
+            found && /^## / { exit }
+            found { print }
           ' CHANGELOG.md)
-
-          EOF_MARKER=$(openssl rand -base64 12)
-          echo "body<<$EOF_MARKER" >> $GITHUB_OUTPUT
-          echo "$CHANGELOG_CONTENT" >> $GITHUB_OUTPUT
-          echo "$EOF_MARKER" >> $GITHUB_OUTPUT
-
-          # 添加标签名输出
-          echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
+          test -n "$CHANGELOG_CONTENT" || {
+            echo "No release notes for $TAG_NAME" >&2
+            exit 1
+          }
+          EOF_MARKER=$(openssl rand -hex 16)
+          {
+            echo "body<<$EOF_MARKER"
+            printf '%s\n' "$CHANGELOG_CONTENT"
+            echo "$EOF_MARKER"
+            echo "tag_name=$TAG_NAME"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Download Artifacts
         uses: actions/download-artifact@v4
@@ -133,9 +156,12 @@ jobs:
           path: artifacts
 
       - name: Setup workspace
+        env:
+          TAG_NAME: ${{ github.ref_name }}
         run: |
-          VERSION=${GITHUB_REF_NAME#v}  # 去掉v前缀
-          echo '{"latest":"$VERSION"}' > artifacts/latest.json
+          set -euo pipefail
+          VERSION="${TAG_NAME#v}"
+          printf '{"latest":"%s"}\n' "$VERSION" > artifacts/latest.json
 
       #- name: Upload to R2
       #  uses: ryand56/r2-upload-action@latest
@@ -164,3 +190,5 @@ jobs:
             - 提交哈希: [${{ github.sha }}](${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }})
           files: |
             artifacts/HuHoBot-*.jar
+            artifacts/latest.json
+          fail_on_unmatched_files: true

@@ -66,8 +66,8 @@ object QClient {
         syncGroupPanels()
     }
 
-    /** 是否已经启动过 QQ 客户端（不代表当前连接仍然可用）。 */
-    fun isInitialized(): Boolean = ::starter.isInitialized
+    /** QQ 客户端运行态；shutdown 后保留的 SDK 实例不能继续发送请求。 */
+    fun isInitialized(): Boolean = clientRunning && ::starter.isInitialized
 
     /** WebSocket transport state; an initialized SDK alone is not a healthy connection. */
     fun connectionState(): String {
@@ -143,7 +143,7 @@ object QClient {
 
     /** 将游戏聊天按配置格式发送到 bot.groups 中的 QQ 群。 */
     fun broadcastGameMessage(playerName: String, message: String) {
-        if (!::starter.isInitialized) return
+        if (!isInitialized()) return
         val plugin = BotShared.getPlugin()
         val format = plugin.getChatFormat()
         if (!format.postChat) return
@@ -164,7 +164,7 @@ object QClient {
 
     /** 按配置向所有 QQ 群发送玩家进服通知。 */
     fun broadcastPlayerJoin(playerName: String) {
-        if (!::starter.isInitialized) return
+        if (!isInitialized()) return
         val plugin = BotShared.getPlugin()
         if (!plugin.getPlayerEventFormat().joinEnabled) return
         sendTextToGroups(plugin.formatPlayerJoinMessage(playerName), "发送玩家进服通知")
@@ -172,7 +172,7 @@ object QClient {
 
     /** 按配置向所有 QQ 群发送玩家退服通知。 */
     fun broadcastPlayerQuit(playerName: String) {
-        if (!::starter.isInitialized) return
+        if (!isInitialized()) return
         val plugin = BotShared.getPlugin()
         if (!plugin.getPlayerEventFormat().quitEnabled) return
         sendTextToGroups(plugin.formatPlayerQuitMessage(playerName), "发送玩家退服通知")
@@ -193,7 +193,7 @@ object QClient {
 
     /** 向 bot.groups 中配置的所有 QQ 群发送普通文本。 */
     fun sendText(text: String) {
-        if (!::starter.isInitialized) {
+        if (!isInitialized()) {
             BotShared.getPlugin().log_warning("QQ 机器人未启动，无法发送文本")
             return
         }
@@ -203,7 +203,7 @@ object QClient {
     /** 主动向指定 QQ 群发送普通文本。 */
     fun sendText(groupOpenId: String, text: String): Boolean {
         val plugin = BotShared.getPlugin()
-        if (!::starter.isInitialized) {
+        if (!isInitialized()) {
             plugin.log_warning("QQ 机器人未启动，无法发送文本")
             return false
         }
@@ -226,7 +226,7 @@ object QClient {
     /** 向 bot.groups 中配置的所有 QQ 群发送自定义 Markdown。 */
     fun sendMarkdown(markdownContent: String, keyboard: Keyboard? = null) {
         val plugin = BotShared.getPlugin()
-        if (!::starter.isInitialized) {
+        if (!isInitialized()) {
             plugin.log_warning("QQ 机器人未启动，无法发送 Markdown")
             return
         }
@@ -258,7 +258,7 @@ object QClient {
         keyboard: Keyboard? = null
     ): Boolean {
         val plugin = BotShared.getPlugin()
-        if (!::starter.isInitialized) {
+        if (!isInitialized()) {
             plugin.log_warning("QQ 机器人未启动，无法发送 Markdown")
             return false
         }
@@ -313,7 +313,7 @@ object QClient {
         keyboard: Keyboard? = null
     ): String? {
         val plugin = BotShared.getPlugin()
-        if (!::starter.isInitialized) {
+        if (!isInitialized()) {
             plugin.log_warning("QQ 机器人未启动，无法回复 Markdown")
             return null
         }
@@ -363,7 +363,7 @@ object QClient {
         text: String
     ): String? {
         val plugin = BotShared.getPlugin()
-        if (!::starter.isInitialized) {
+        if (!isInitialized()) {
             plugin.log_warning("QQ 机器人未启动，无法回复文本")
             return null
         }
@@ -401,7 +401,7 @@ object QClient {
     /** 回复指定群消息，同时发送文本和网络图片。 */
     fun replyWithImg(event: GroupMessageEvent, text: String, imgUrl: String): Boolean {
         val plugin = BotShared.getPlugin()
-        if (!::starter.isInitialized) {
+        if (!isInitialized()) {
             plugin.log_warning("QQ 机器人未启动，无法回复图片消息")
             return false
         }
@@ -435,7 +435,7 @@ object QClient {
      */
     fun respondInteraction(interactionId: String, code: Int): Boolean {
         val plugin = BotShared.getPlugin()
-        if (!::starter.isInitialized) {
+        if (!isInitialized()) {
             plugin.log_warning("QQ 机器人未启动，无法响应互动事件")
             return false
         }
@@ -455,7 +455,7 @@ object QClient {
      */
     fun recallMessage(groupOpenId: String, messageId: String): Boolean {
         val plugin = BotShared.getPlugin()
-        if (!::starter.isInitialized) {
+        if (!isInitialized()) {
             plugin.log_warning("QQ 机器人未启动，无法撤回消息")
             return false
         }
@@ -669,7 +669,7 @@ object QClient {
     private fun <T> groupApi(action: String, groupOpenId: String?, block: (GroupBaseV2) -> T?): T? {
         val plugin = BotShared.getPlugin()
         if (groupOpenId != null && groupOpenId.isBlank()) return null
-        if (!::starter.isInitialized) {
+        if (!isInitialized()) {
             plugin.log_warning("QQ 机器人未启动，无法$action")
             return null
         }
@@ -685,7 +685,7 @@ object QClient {
     private fun groupAction(action: String, groupOpenId: String, block: (GroupBaseV2) -> Unit): Boolean {
         val plugin = BotShared.getPlugin()
         if (groupOpenId.isBlank()) return false
-        if (!::starter.isInitialized) {
+        if (!isInitialized()) {
             plugin.log_warning("QQ 机器人未启动，无法$action")
             return false
         }
